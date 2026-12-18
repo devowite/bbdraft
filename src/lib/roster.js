@@ -1,0 +1,246 @@
+import JSZip from 'jszip'
+import Papa from 'papaparse'
+
+export const SKATER_ATTRS = [
+  ['speed', 'Speed', 'SPD'], ['agility', 'Agility', 'AGI'], ['stamina', 'Stamina', 'STA'],
+  ['passing', 'Passing', 'PAS'], ['hands', 'Hands', 'HND'], ['wrist_shot', 'Wrist Shot', 'WRS'],
+  ['slap_shot', 'Slap Shot', 'SLP'], ['accuracy', 'Accuracy', 'ACC'], ['faceoff', 'Faceoff', 'FO'],
+  ['body_check', 'Body Check', 'BCH'], ['stick_check', 'Stick Check', 'SCH'],
+  ['discipline', 'Discipline', 'DIS'], ['toughness', 'Toughness', 'TGH'],
+]
+export const GOALIE_ATTRS = [
+  ['reflexes', 'Reflexes', 'REF'], ['glove', 'Glove', 'GLV'], ['blocker', 'Blocker', 'BLK'],
+  ['positioning', 'Positioning', 'POS'], ['rebound', 'Rebound Control', 'REB'], ['puck_play', 'Puck Play', 'PCK'],
+]
+
+const W = {
+  F: { speed: 10, agility: 8, stamina: 5, passing: 12, hands: 13, wrist_shot: 12, slap_shot: 7, accuracy: 12, faceoff: 2, body_check: 4, stick_check: 5, discipline: 3, toughness: 4 },
+  C: { speed: 9, agility: 8, stamina: 5, passing: 14, hands: 13, wrist_shot: 10, slap_shot: 5, accuracy: 10, faceoff: 10, body_check: 3, stick_check: 6, discipline: 3, toughness: 4 },
+  D: { speed: 8, agility: 7, stamina: 6, passing: 12, hands: 7, wrist_shot: 4, slap_shot: 10, accuracy: 6, faceoff: 0, body_check: 13, stick_check: 14, discipline: 6, toughness: 7 },
+  G: { reflexes: 25, glove: 18, blocker: 16, positioning: 22, rebound: 13, puck_play: 6 },
+}
+
+export const groupOf = (pos) => (pos === 'G' ? 'G' : pos === 'LD' || pos === 'RD' ? 'D' : 'F')
+
+export function computeOvr(row) {
+  const pos = (row.pos || '').toUpperCase()
+  const w = pos === 'G' ? W.G : pos === 'C' ? W.C : groupOf(pos) === 'D' ? W.D : W.F
+  let sum = 0, tw = 0
+  for (const [k, wt] of Object.entries(w)) {
+    const v = parseFloat(row[k])
+    if (!isNaN(v) && wt > 0) { sum += v * wt; tw += wt }
+  }
+  if (!tw) return 50
+  return Math.round(sum / tw)
+}
+
+// $M per season. Uses the file's salary when present, else an estimate from OVR and age.
+export function contractInfo(data, ovr) {
+  const sal = parseFloat(data.salary)
+  if (!isNaN(sal) && sal > 0) {
+    return { value: sal, years: parseInt(data.years) || null, estimated: false, ntc: /^(true|yes|1)$/i.test(data.ntc || '') }
+  }
+  const age = parseInt(data.age) || 26
+  const t = Math.max(0, Math.min(1, (ovr - 55) / 40))
+  let v = 0.75 + Math.pow(t, 2.1) * 11.5
+  if (age <= 21) v *= 0.55
+  else if (age <= 24) v *= 0.8
+  else if (age >= 34) v *= 0.75
+  v = Math.max(0.75, Math.min(13.5, v))
+  return { value: Math.round(v * 20) / 20, years: null, estimated: true, ntc: false }
+}
+
+export const fmtMoney = (v) => (v == null ? '—' : `$${v.toFixed(v < 10 ? 2 : 1)}M`)
+
+function findPrefix(zip) {
+  const names = Object.keys(zip.files)
+  const hit = names.find((n) => /(^|\/)players\.csv$/i.test(n) && !/__MACOSX/.test(n) && !/snapshot\//i.test(n))
+  if (!hit) return null
+  return hit.slice(0, hit.length - 'players.csv'.length)
+}
+
+const parseCsv = (text) =>
+  Papa.parse(text.replace(/^\uFEFF/, ''), { header: true, skipEmptyLines: 'greedy' })
+
+async function shrinkLogo(blob) {
+  try {
+    const bmp = await createImageBitmap(blob)
+    const max = 256
+    const s = Math.min(1, max / Math.max(bmp.width, bmp.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s)
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
+    return await new Promise((r) => c.toBlob(r, 'image/png'))
+  } catch {
+    return null
+  }
+}
+
+export async function parseRosterZip(file) {
+  const zip = await JSZip.loadAsync(file)
+  const prefix = findPrefix(zip)
+  if (prefix == null) throw new Error('No players.csv found in that zip. Export a roster file from the game and zip the folder.')
+  const read = async (n) => { const f = zip.file(prefix + n); return f ? f.async('string') : null }
+  const teamsTxt = await read('teams.csv')
+  const playersTxt = await read('players.csv')
+  const cfg = (await read('roster.cfg')) || ''
+  if (!teamsTxt) throw new Error('No teams.csv found next to players.csv.')
+  const teamsCsv = parseCsv(teamsTxt)
+  const playersCsv = parseCsv(playersTxt)
+  const rosterName = (cfg.match(/name\s*=\s*"([^"]*)"/) || [])[1] || file.name.replace(/\.zip$/i, '')
+
+  const teams = teamsCsv.data.filter((t) => t.abbr).map((t) => ({
+    abbr: t.abbr.trim().toUpperCase(),
+    city: (t.city || '').trim(), nick: (t.nick || '').trim(),
+    conference: (t.conference || '').trim(), division: (t.division || '').trim(),
+    primary: t.primary || '#334155', secondary: t.secondary || '#94a3b8', tertiary: t.tertiary || '#ffffff',
+    logoFile: (t.logo || '').trim(),
+  }))
+
+  // Logos: shrink to 256px PNGs keyed by team abbr
+  const logoBlobs = {}
+  for (const t of teams) {
+    if (!t.logoFile) continue
+    const lf = zip.file(prefix + 'logos/' + t.logoFile) || zip.file(prefix + t.logoFile)
+    if (!lf) continue
+    const raw = await lf.async('blob')
+    const small = await shrinkLogo(new Blob([raw]))
+    if (small) logoBlobs[t.abbr] = small
+  }
+
+  const players = []
+  playersCsv.data.forEach((r, i) => {
+    if (!r.abbr && !r.last && !r.first) return
+    const pos = (r.pos || '').trim().toUpperCase()
+    if (!pos) return
+    const data = { ...r }
+    const ovr = computeOvr(r)
+    players.push({
+      pid: i + 1,
+      first: (r.first || '').trim(), last: (r.last || '').trim() || 'Unnamed',
+      pos, age: parseInt(r.age) || null, ovr,
+      orig_abbr: (r.abbr || '').trim().toUpperCase(),
+      data,
+    })
+  })
+
+  return {
+    zip, prefix, rosterName, teams, players, logoBlobs,
+    playerHeader: playersCsv.meta.fields,
+  }
+}
+
+// ---------- export back to a game roster file ----------
+function assignRoster(rows) {
+  // rows: [{...data}] for one club, with numeric ovr on ._ovr
+  const pro = rows.filter((r) => !(parseInt(r.age) < 18))
+  const forcedFarm = rows.filter((r) => parseInt(r.age) < 18)
+  const take = (list, pred) => {
+    let best = -1
+    for (let i = 0; i < list.length; i++) if (pred(list[i]) && (best < 0 || list[i]._ovr > list[best]._ovr)) best = i
+    return best < 0 ? null : list.splice(best, 1)[0]
+  }
+  const pool = [...pro]
+  const out = []
+  const g1 = take(pool, (r) => r.pos === 'G'); if (g1) out.push([g1, 'G1'])
+  const g2 = take(pool, (r) => r.pos === 'G'); if (g2) out.push([g2, 'G2'])
+  for (const u of ['D1', 'D2', 'D3']) {
+    const l = take(pool, (r) => r.pos === 'LD') || take(pool, (r) => groupOf(r.pos) === 'D')
+    if (l) out.push([l, u])
+    const rr = take(pool, (r) => r.pos === 'RD') || take(pool, (r) => groupOf(r.pos) === 'D')
+    if (rr) out.push([rr, u])
+  }
+  for (const u of ['L1', 'L2', 'L3', 'L4']) {
+    for (const p of ['LW', 'C', 'RW']) {
+      const f = take(pool, (r) => r.pos === p) || take(pool, (r) => groupOf(r.pos) === 'F')
+      if (f) out.push([f, u])
+    }
+  }
+  for (let i = 0; i < 3; i++) { const r = take(pool, () => true); if (r) out.push([r, 'RESERVE']) }
+  const farm = [...pool, ...forcedFarm].sort((a, b) => b._ovr - a._ovr)
+  const dropped = farm.splice(27)
+  return {
+    lines: out.map(([r, unit]) => ({ ...r, level: 'PRO', unit })),
+    farm: farm.map((r) => ({ ...r, level: 'FARM', unit: '' })),
+    dropped,
+  }
+}
+
+export function buildExportRows({ picks, players, teams, undrafted = 'drop' }) {
+  const byPid = new Map(players.map((p) => [p.pid, p]))
+  const clubs = new Map(teams.map((t) => [t.abbr, []]))
+  const drafted = new Set()
+  for (const pk of picks) {
+    if (pk.player_pid == null) continue
+    const p = byPid.get(pk.player_pid); if (!p) continue
+    drafted.add(p.pid)
+    clubs.get(pk.team_abbr)?.push({ ...p.data, abbr: pk.team_abbr, _ovr: p.ovr, pos: p.pos })
+  }
+  if (undrafted === 'original') {
+    for (const p of players) {
+      if (drafted.has(p.pid)) continue
+      if (!clubs.has(p.orig_abbr)) clubs.set(p.orig_abbr, [])
+      clubs.get(p.orig_abbr).push({ ...p.data, abbr: p.orig_abbr, _ovr: p.ovr, pos: p.pos })
+    }
+  }
+  const rows = []; const warnings = []
+  for (const [abbr, list] of clubs) {
+    if (!list.length) continue
+    const { lines, farm, dropped } = assignRoster(list)
+    if (dropped.length) warnings.push(`${abbr}: ${dropped.length} player(s) over the 50-contract limit were left out.`)
+    const used = new Set()
+    for (const r of [...lines, ...farm]) {
+      let n = parseInt(r.num)
+      if (!(n >= 1 && n <= 99) || used.has(n)) {
+        n = 1; while (used.has(n) && n < 99) n++
+      }
+      used.add(n)
+      const { _ovr, ...clean } = r
+      rows.push({ ...clean, num: String(n), letter: '' })
+    }
+  }
+  return { rows, warnings }
+}
+
+export async function buildRosterZip({ zipUrl, draftName, picks, players, teams, undrafted }) {
+  const res = await fetch(zipUrl)
+  if (!res.ok) throw new Error('Could not download the original roster file.')
+  const zip = await JSZip.loadAsync(await res.blob())
+  const prefix = findPrefix(zip)
+  const headerTxt = await zip.file(prefix + 'players.csv').async('string')
+  const fields = parseCsv(headerTxt).meta.fields
+  const { rows, warnings } = buildExportRows({ picks, players, teams, undrafted })
+  const csv = Papa.unparse({ fields, data: rows.map((r) => fields.map((f) => r[f] ?? '')) })
+  zip.file(prefix + 'players.csv', csv + '\n')
+  const cfgFile = zip.file(prefix + 'roster.cfg')
+  const newName = `${draftName}`.replace(/"/g, '').slice(0, 60)
+  if (cfgFile) {
+    const cfg = await cfgFile.async('string')
+    zip.file(prefix + 'roster.cfg', /name\s*=/.test(cfg) ? cfg.replace(/name\s*=\s*"[^"]*"/, `name="${newName}"`) : cfg + `\nname="${newName}"\n`)
+  }
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
+  return { blob, warnings, count: rows.length }
+}
+
+export function resultsCsv({ picks, players, teams, participants }) {
+  const byPid = new Map(players.map((p) => [p.pid, p]))
+  const tm = new Map(teams.map((t) => [t.abbr, t]))
+  const gm = new Map(participants.map((p) => [p.id, p.name]))
+  const data = picks.filter((p) => p.player_pid != null).map((pk) => {
+    const p = byPid.get(pk.player_pid); const t = tm.get(pk.team_abbr)
+    return {
+      overall: pk.overall, round: pk.round, pick: pk.pick_in_round, team: pk.team_abbr,
+      team_name: t ? `${t.city} ${t.nick}` : '', gm: t?.participant_id ? gm.get(t.participant_id) || '' : 'CPU',
+      player: `${p.first} ${p.last}`, pos: p.pos, age: p.age, ovr: p.ovr, previous_team: p.orig_abbr,
+      auto: pk.auto ? 'yes' : '',
+    }
+  })
+  return Papa.unparse(data)
+}
+
+export function download(blob, name) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = name
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
