@@ -24,5 +24,5 @@ npm run dev
 ```
 
 ## Notes
-- OVR is calculated in the browser from position-weighted ratings.
+- Grades (A+ to F) rank each player against the rest of the pool at his position group, from position-weighted ratings. CPU clubs draft by the same ranking plus roster needs.
 - Contract value shows the file's `salary`/`years` when present; otherwise an estimate from OVR and age (marked with *).

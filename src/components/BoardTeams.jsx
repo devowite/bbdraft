@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fmtMoney, groupOf } from '../lib/roster'
-import { OvrBadge, PosChip, TeamLogo, teamName } from './ui'
+import { fmtMoney, gradeFromPct, groupOf } from '../lib/roster'
+import { GradeBadge, PosChip, TeamLogo, teamName } from './ui'
 
 export function BoardTab({ room, onOpen, isAdmin, onReassign }) {
   const { draft, picks, teams, teamMap, playerMap } = room
@@ -64,7 +64,7 @@ function Row({ r, n, cells, room, onOpen, isAdmin, onReassign, curRef }) {
         const t = teamMap.get(pk.team_abbr)
         const p = pk.player_pid != null ? playerMap.get(pk.player_pid) : null
         const isCur = pk.overall === draft.current_pick && draft.status !== 'complete' && !p
-        const traded = pk.round > 1 && room.picks.find((x) => x.round === 1 && x.pick_in_round === (draft.order_type === 'snake' && r % 2 === 0 ? n - c + 1 : c))?.team_abbr
+        const traded = pk.round > 1 && room.picks.find((x) => x.round === 1 && x.pick_in_round === c)?.team_abbr
         const moved = traded && traded !== pk.team_abbr
         const g = p ? groupOf(p.pos) : null
         return (
@@ -77,7 +77,7 @@ function Row({ r, n, cells, room, onOpen, isAdmin, onReassign, curRef }) {
             {p ? (
               <>
                 <b className="bc-name">{p.first?.[0]}. {p.last}</b>
-                <div className="bc-meta"><PosChip pos={p.pos} /><span>{p.ovr}</span></div>
+                <div className="bc-meta"><PosChip pos={p.pos} /><GradeBadge grade={p.grade} size="xs" /></div>
               </>
             ) : isCur ? <b className="bc-otc">ON THE CLOCK</b> : <span className="bc-open" />}
           </div>
@@ -93,9 +93,9 @@ export function TeamsTab({ room, onOpen, defaultTeam }) {
   useEffect(() => { if (!sel && teams[0]) setSel(teams[0].abbr) }, [teams, sel])
   const t = teamMap.get(sel)
   const roster = useMemo(() => picks.filter((p) => p.team_abbr === sel && p.player_pid != null).map((pk) => ({ pk, p: playerMap.get(pk.player_pid) })).filter((x) => x.p), [picks, sel, playerMap])
-  const grp = (g) => roster.filter((x) => groupOf(x.p.pos) === g).sort((a, b) => b.p.ovr - a.p.ovr)
+  const grp = (g) => roster.filter((x) => groupOf(x.p.pos) === g).sort((a, b) => b.p.pct - a.p.pct)
   const F = grp('F'), D = grp('D'), G = grp('G')
-  const avg = roster.length ? Math.round(roster.reduce((a, x) => a + x.p.ovr, 0) / roster.length) : 0
+  const avg = roster.length ? roster.reduce((a, x) => a + x.p.pct, 0) / roster.length : null
   const cap = roster.reduce((a, x) => a + x.p.contract.value, 0)
   const left = picks.filter((p) => p.team_abbr === sel && p.player_pid == null).length
   const gm = t?.participant_id ? room.partMap.get(t.participant_id)?.name : null
@@ -105,7 +105,7 @@ export function TeamsTab({ room, onOpen, defaultTeam }) {
       <div className="tsec-h"><b>{title}</b><span className={list.length >= need ? 'ok' : 'need'}>{list.length}/{need}</span></div>
       {list.map(({ pk, p }) => (
         <div key={p.pid} className="trow" onClick={() => onOpen(p.pid)}>
-          <PosChip pos={p.pos} /><b>{p.first} {p.last}</b><span className="dim">{p.age}</span><OvrBadge ovr={p.ovr} size="sm" /><span className="dim">#{pk.overall}</span>
+          <PosChip pos={p.pos} /><b>{p.first} {p.last}</b><span className="dim">{p.age}</span><GradeBadge grade={p.grade} size="sm" /><span className="dim">#{pk.overall}</span>
         </div>
       ))}
       {!list.length && <div className="dim tiny pad-s">None yet</div>}
@@ -135,7 +135,7 @@ export function TeamsTab({ room, onOpen, defaultTeam }) {
             </div>
             <div className="team-stats">
               <div><b>{roster.length}</b><span>Players</span></div>
-              <div><b>{avg || '—'}</b><span>Avg OVR</span></div>
+              <div><b>{avg == null ? '—' : gradeFromPct(avg)}</b><span>Avg grade</span></div>
               <div><b>{fmtMoney(cap)}</b><span>Value</span></div>
               <div><b>{left}</b><span>Picks left</span></div>
             </div>

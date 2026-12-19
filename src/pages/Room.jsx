@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useDraftRoom } from '../lib/useDraftRoom'
 import { clearSeat, getSeat, rpc, setSeat } from '../lib/supabase'
-import { Brand, Modal, OvrBadge, PosChip, TeamLogo, beep, fmtClock, fmtSeconds, teamName, useToast } from '../components/ui'
+import { Brand, GradeBadge, Modal, PosChip, TeamLogo, fmtClock, fmtSeconds, teamName, useToast } from '../components/ui'
+import { isMuted, playBell, playJingle, playTurn, setMuted } from '../lib/sounds'
+import RevealOverlay from '../components/Reveal'
 import JoinGate from '../components/JoinGate'
 import { PlayerModal, PlayersTab } from '../components/Players'
 import { BoardTab, TeamsTab } from '../components/BoardTeams'
@@ -51,6 +53,9 @@ function DraftRoom({ room, seat, onLeave }) {
   const [queue, setQueueState] = useState([])
   const [autodraft, setAutodraftState] = useState(false)
   const [sideOpen, setSideOpen] = useState(false)
+  const [muted, setMutedState] = useState(isMuted())
+  const [reveal, setReveal] = useState(null)
+  const revealed = useRef(new Set())
 
   useEffect(() => { if (me && !me.invalid) { setQueueState(me.queue || []); setAutodraftState(!!me.autodraft) } }, [me?.participant_id]) // eslint-disable-line
   useEffect(() => { if (params.get('created')) { params.delete('created'); setParams(params, { replace: true }) } }, []) // eslint-disable-line
@@ -87,7 +92,7 @@ function DraftRoom({ room, seat, onLeave }) {
   const wasMine = useRef(false)
   useEffect(() => {
     if (room.isMyTurn && !wasMine.current) {
-      beep(); toast("You're on the clock!", 'turn')
+      playTurn(); toast("You're on the clock!", 'turn')
       if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
         try { new Notification('You\'re on the clock', { body: draft.name }) } catch {}
       }
@@ -107,16 +112,39 @@ function DraftRoom({ room, seat, onLeave }) {
     if (room.myTeams.length && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {})
   }, [room.myTeams.length])
 
-  // announce each pick
+  // announce each pick; the first 10 get the suspense reveal
   const lastPick = useRef(room.made[0]?.overall)
   useEffect(() => {
     const top = room.made[0]
     if (top && top.overall !== lastPick.current && lastPick.current !== undefined) {
       const p = room.playerMap.get(top.player_pid)
-      if (p && !room.myTeams.includes(top.team_abbr)) toast(`#${top.overall} ${top.team_abbr}: ${p.first} ${p.last} (${p.pos}, ${p.ovr})`, 'info')
+      const fresh = top.made_at && room.serverNow - new Date(top.made_at).getTime() < 20000
+      if (p && draft.reveal_picks !== false && top.overall <= 10 && fresh && !revealed.current.has(top.overall)) {
+        revealed.current.add(top.overall)
+        setReveal(top)
+      } else if (p && !room.myTeams.includes(top.team_abbr)) {
+        toast(`#${top.overall} ${top.team_abbr}: ${p.first} ${p.last} (${p.pos}, ${p.grade})`, 'info')
+      }
     }
     lastPick.current = top?.overall ?? null
   }, [room.made]) // eslint-disable-line
+
+  // jingle when the draft goes live
+  const prevStatus = useRef(draft.status)
+  useEffect(() => {
+    if (prevStatus.current === 'lobby' && draft.status === 'live') { playJingle(); toast('The draft is under way!', 'turn') }
+    prevStatus.current = draft.status
+  }, [draft.status]) // eslint-disable-line
+
+  // warning bell with 10 seconds left on your clock
+  const belled = useRef(null)
+  useEffect(() => {
+    const ms = room.remainingMs
+    if (room.isMyTurn && draft.pick_seconds >= 20 && ms != null && ms > 0 && ms <= 10000 && belled.current !== draft.current_pick) {
+      belled.current = draft.current_pick
+      playBell(); toast('10 seconds left!', 'error')
+    }
+  }, [room.remainingMs, room.isMyTurn, draft.current_pick, draft.pick_seconds]) // eslint-disable-line
 
   const inviteUrl = `${window.location.origin}/d/${draft.code}`
   const copy = (txt, msg) => navigator.clipboard?.writeText(txt).then(() => toast(msg, 'ok'), () => toast(txt, 'info'))
@@ -134,6 +162,8 @@ function DraftRoom({ room, seat, onLeave }) {
           <span>CODE</span><b>{draft.code}</b>
         </button>
         <div className="tb-right">
+          <button className={`icon-btn ${muted ? 'off' : ''}`} title={muted ? 'Sound off' : 'Sound on'} aria-label="Toggle sound"
+            onClick={() => { setMuted(!muted); setMutedState(!muted) }}>{muted ? '🔇' : '🔊'}</button>
           {isAdmin && <button className="btn btn-secondary btn-sm" onClick={() => setCommish(true)}>⚙ Commissioner</button>}
           <div className="me-chip">
             {myTeam && <TeamLogo team={myTeam} size={22} />}
@@ -168,6 +198,7 @@ function DraftRoom({ room, seat, onLeave }) {
         </aside>
       </div>
 
+      {reveal && <RevealOverlay room={room} pick={reveal} onDone={() => setReveal(null)} />}
       <PlayerModal room={room} pid={openPid} onClose={() => setOpenPid(null)} queue={queue} toggleQueue={toggleQueue} canDraft={canDraft} onDraft={draftPlayer} />
       {isAdmin && <CommishModal open={commish} onClose={() => setCommish(false)} room={room} seat={seat} />}
 
@@ -278,7 +309,7 @@ function Hero({ room, isAdmin, onStart, onOpen }) {
   const roundSize = room.teams.length
 
   return (
-    <section className={`hero live ${room.isMyTurn ? 'mine' : ''}`} style={{ '--tc': t?.primary_color || '#1e293b', '--tc2': t?.secondary_color || '#94a3b8' }}>
+    <section className={`hero live ${room.isMyTurn ? 'mine' : ''}`} style={{ '--tc': t?.primary_color || '#2a2b30', '--tc2': t?.secondary_color || '#a1a1aa' }}>
       <div className="otc">
         <div className="otc-logo"><TeamLogo team={t} size={84} /></div>
         <div className="otc-info">
@@ -299,7 +330,7 @@ function Hero({ room, isAdmin, onStart, onOpen }) {
         {lastP && (
           <button className="last-pick" onClick={() => onOpen(lastP.pid)}>
             <span className="lp-k">Last pick · #{last.overall}</span>
-            <span className="lp-v"><TeamLogo team={teamMap.get(last.team_abbr)} size={22} /><b>{lastP.first} {lastP.last}</b><PosChip pos={lastP.pos} /><OvrBadge ovr={lastP.ovr} size="sm" /></span>
+            <span className="lp-v"><TeamLogo team={teamMap.get(last.team_abbr)} size={22} /><b>{lastP.first} {lastP.last}</b><PosChip pos={lastP.pos} /><GradeBadge grade={lastP.grade} size="sm" /></span>
           </button>
         )}
         <div className="upnext">

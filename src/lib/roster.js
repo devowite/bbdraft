@@ -50,6 +50,25 @@ export function contractInfo(data, ovr) {
   return { value: Math.round(v * 20) / 20, years: null, estimated: true, ntc: false }
 }
 
+// Letter grades relative to the pool, by position group (matches the server's percent_rank)
+const GRADE_CUTS = [[97, 'A+'], [92, 'A'], [86, 'A-'], [78, 'B+'], [68, 'B'], [58, 'B-'], [46, 'C+'], [34, 'C'], [24, 'C-'], [15, 'D+'], [8, 'D'], [3, 'D-']]
+export function gradeFromPct(p) {
+  for (const [cut, g] of GRADE_CUTS) if (p >= cut) return g
+  return 'F'
+}
+export function poolPercentiles(players) {
+  const by = { F: [], D: [], G: [] }
+  for (const p of players) by[groupOf(p.pos)].push(p.ovr)
+  for (const k in by) by[k].sort((a, b) => a - b)
+  const lower = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < v) lo = m + 1; else hi = m } return lo }
+  const out = new Map()
+  for (const p of players) {
+    const arr = by[groupOf(p.pos)]
+    out.set(p.pid, arr.length > 1 ? (lower(arr, p.ovr) / (arr.length - 1)) * 100 : 50)
+  }
+  return out
+}
+
 export const fmtMoney = (v) => (v == null ? '—' : `$${v.toFixed(v < 10 ? 2 : 1)}M`)
 
 function findPrefix(zip) {
@@ -93,7 +112,7 @@ export async function parseRosterZip(file) {
     abbr: t.abbr.trim().toUpperCase(),
     city: (t.city || '').trim(), nick: (t.nick || '').trim(),
     conference: (t.conference || '').trim(), division: (t.division || '').trim(),
-    primary: t.primary || '#334155', secondary: t.secondary || '#94a3b8', tertiary: t.tertiary || '#ffffff',
+    primary: t.primary || '#3f3f46', secondary: t.secondary || '#a1a1aa', tertiary: t.tertiary || '#ffffff',
     logoFile: (t.logo || '').trim(),
   }))
 
@@ -231,7 +250,7 @@ export function resultsCsv({ picks, players, teams, participants }) {
     return {
       overall: pk.overall, round: pk.round, pick: pk.pick_in_round, team: pk.team_abbr,
       team_name: t ? `${t.city} ${t.nick}` : '', gm: t?.participant_id ? gm.get(t.participant_id) || '' : 'CPU',
-      player: `${p.first} ${p.last}`, pos: p.pos, age: p.age, ovr: p.ovr, previous_team: p.orig_abbr,
+      player: `${p.first} ${p.last}`, pos: p.pos, age: p.age, grade: p.grade || '',
       auto: pk.auto ? 'yes' : '',
     }
   })

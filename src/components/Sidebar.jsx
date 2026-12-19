@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { OvrBadge, PosChip, TeamLogo, useToast } from './ui'
+import { GradeBadge, PosChip, TeamLogo, useToast } from './ui'
 import { rpc } from '../lib/supabase'
 
 export function QueuePanel({ room, queue, setQueue, onOpen, autodraft, setAutodraft, seat, canDraft, onDraft }) {
@@ -33,7 +33,7 @@ export function QueuePanel({ room, queue, setQueue, onOpen, autodraft, setAutodr
             <span className="qn">{i + 1}</span>
             <PosChip pos={p.pos} />
             <button className="qname" onClick={() => onOpen(p.pid)}>{p.first?.[0]}. {p.last}</button>
-            <OvrBadge ovr={p.ovr} size="sm" />
+            <GradeBadge grade={p.grade} size="sm" />
             <span className="qctl">
               {canDraft && i === 0 ? <button className="btn btn-draft btn-xs" onClick={() => onDraft(p.pid)}>Draft</button> : (
                 <>
@@ -84,7 +84,7 @@ export function FeedPanel({ room, seat, onOpen }) {
                 <span className="fl-no">{pk.overall}</span>
                 <TeamLogo team={t} size={24} />
                 <span className="fl-txt"><b>{p.first} {p.last}</b><small>{t?.abbr} · Rd {pk.round}, pick {pk.pick_in_round}{pk.auto ? ' · auto' : ''}</small></span>
-                <PosChip pos={p.pos} /><OvrBadge ovr={p.ovr} size="sm" />
+                <PosChip pos={p.pos} /><GradeBadge grade={p.grade} size="sm" />
               </button>
             )
           })}

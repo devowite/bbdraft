@@ -21,6 +21,7 @@ export default function Create() {
   const [orderType, setOrderType] = useState('snake')
   const [orderMode, setOrderMode] = useState('random')
   const [cpuMode, setCpuMode] = useState('auto')
+  const [reveal, setReveal] = useState(true)
   const [startMode, setStartMode] = useState('manual')
   const [startAt, setStartAt] = useState('')
   const [adminName, setAdminName] = useState('')
@@ -36,6 +37,18 @@ export default function Create() {
   const defaultRounds = roster && teamsIn.length ? Math.max(1, Math.min(60, Math.floor(roster.players.length / teamsIn.length))) : 13
   const effRounds = rounds ?? defaultRounds
   const totalPicks = effRounds * teamsIn.length
+  const evenRounds = roster && teamsIn.length ? Math.floor(roster.players.length / teamsIn.length) : 0
+  const overRounds = roster && effRounds > evenRounds
+  const perClub = roster && teamsIn.length ? roster.players.length / teamsIn.length : 0
+  const shortRosters = roster && teamsIn.length && perClub < 23
+  const ShortNotice = () => shortRosters ? (
+    <div className="notice">
+      <b>Not enough players for full rosters</b>
+      <p>{roster.players.length} players across {teamsIn.length} clubs is about {Math.floor(perClub)} per club. A full Barnburners roster is 23 (14 F, 7 D, 2 G).
+        After the draft, the game generates players to fill every remaining spot when the league starts. Their ratings and positions are
+        out of this tool's control, so final team strength can't be guaranteed.</p>
+    </div>
+  ) : null
 
   async function onFile(f) {
     if (!f) return
@@ -98,7 +111,7 @@ export default function Create() {
       const res = await rpc('create_draft', {
         p_id: id, p_name: name.trim() || 'Online Franchise Draft',
         p_settings: {
-          pick_seconds: pickSeconds, rounds: effRounds, order_type: orderType, cpu_mode: cpuMode,
+          pick_seconds: pickSeconds, rounds: effRounds, order_type: orderType, cpu_mode: cpuMode, reveal_picks: reveal,
           scheduled_at: startMode === 'scheduled' ? new Date(startAt).toISOString() : '',
           roster_name: roster.rosterName,
         },
@@ -185,6 +198,7 @@ export default function Create() {
                 )
               })}
             </div>
+            <ShortNotice />
             <div className="setup-nav">
               <button className="btn btn-ghost" onClick={() => setStep(0)}>← Back</button>
               <button className="btn btn-primary" disabled={teamsIn.length < 2} onClick={() => setStep(2)}>Next: draft rules →</button>
@@ -219,7 +233,7 @@ export default function Create() {
               <label className="field">
                 <span>Rounds</span>
                 <input type="number" min={1} max={60} value={effRounds} onChange={(e) => setRounds(Math.max(1, Math.min(60, parseInt(e.target.value) || 1)))} />
-                <small className="muted">{totalPicks} picks for {roster.players.length} players{totalPicks > roster.players.length ? ' — draft ends when the pool runs dry' : ''}.</small>
+                <small className="muted">{totalPicks} picks for {roster.players.length} players. {evenRounds} round{evenRounds === 1 ? '' : 's'} gives every club the same number of players.</small>
               </label>
 
               <div className="field">
@@ -247,6 +261,29 @@ export default function Create() {
                   <button className={cpuMode === 'timer' ? 'on' : ''} onClick={() => setCpuMode('timer')}>Use full clock</button>
                 </div>
                 <small className="muted">{cpuMode === 'auto' ? 'CPU clubs pick after 3 seconds.' : 'CPU clubs wait out the clock so you can pick for them.'}</small>
+              </div>
+
+              {overRounds && (
+                <div className="warn span2">
+                  <span className="warn-icon">!</span>
+                  <div>
+                    <b>{effRounds} rounds is more than this player pool can fill evenly</b>
+                    <p>{effRounds} rounds × {teamsIn.length} clubs = {totalPicks} picks, but there are only {roster.players.length} players.
+                      The draft will end at pick {roster.players.length}, so {totalPicks - roster.players.length} pick{totalPicks - roster.players.length === 1 ? '' : 's'} go unused
+                      and some clubs finish with fewer players than others. Use {evenRounds} rounds to keep it even.</p>
+                    <button className="btn btn-sm btn-secondary" onClick={() => setRounds(evenRounds)}>Set to {evenRounds} rounds</button>
+                  </div>
+                </div>
+              )}
+              <div className="span2"><ShortNotice /></div>
+
+              <div className="field span2">
+                <span>Pick reveal</span>
+                <div className="seg">
+                  <button className={reveal ? 'on' : ''} onClick={() => setReveal(true)}>Suspense reveal, first 10 picks</button>
+                  <button className={!reveal ? 'on' : ''} onClick={() => setReveal(false)}>Off</button>
+                </div>
+                <small className="muted">{reveal ? 'Each top-10 pick gets a drumroll build-up before the player is shown to the room.' : 'Every pick is shown right away.'}</small>
               </div>
 
               <div className="field span2">
@@ -288,7 +325,7 @@ export default function Create() {
             <div className="summary">
               <div><span>Draft</span><b>{name}</b></div>
               <div><span>Clubs</span><b>{teamsIn.length}</b></div>
-              <div><span>Rounds</span><b>{effRounds} · {orderType === 'snake' ? 'snake' : 'straight'}</b></div>
+              <div className={overRounds ? 'sum-warn' : ''}><span>Rounds</span><b>{effRounds} · {orderType === 'snake' ? 'snake' : 'straight'}{overRounds ? ' ⚠' : ''}</b></div>
               <div><span>Clock</span><b>{fmtSeconds(pickSeconds)}</b></div>
               <div><span>Start</span><b>{startMode === 'scheduled' && startAt ? new Date(startAt).toLocaleString() : 'Manual'}</b></div>
             </div>

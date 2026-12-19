@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Modal, TeamLogo, fmtSeconds, teamName, useToast } from './ui'
 import { rpc } from '../lib/supabase'
-import { buildRosterZip, download, resultsCsv } from '../lib/roster'
+import { buildRosterZip, download, gradeFromPct, resultsCsv } from '../lib/roster'
 
 const toLocalInput = (iso) => {
   if (!iso) return ''
@@ -146,10 +146,11 @@ function Settings({ room, call }) {
   const [orderType, setOrderType] = useState(draft.order_type)
   const [cpu, setCpu] = useState(draft.cpu_mode)
   const [when, setWhen] = useState(toLocalInput(draft.scheduled_at))
+  const [reveal, setReveal] = useState(draft.reveal_picks !== false)
   const lobby = draft.status === 'lobby'
   const save = () => call('admin_update_settings', {
     p_settings: {
-      name, pick_seconds: Math.max(10, Math.min(86400, parseInt(secs) || 90)), cpu_mode: cpu,
+      name, pick_seconds: Math.max(10, Math.min(86400, parseInt(secs) || 90)), cpu_mode: cpu, reveal_picks: reveal,
       ...(lobby ? { rounds: Math.max(1, Math.min(60, parseInt(rounds) || 1)), order_type: orderType, scheduled_at: when ? new Date(when).toISOString() : '' } : {}),
     },
   }, 'Settings saved')
@@ -159,6 +160,10 @@ function Settings({ room, call }) {
       <label className="field"><span>Pick clock (seconds)</span><input type="number" min={10} max={86400} value={secs} onChange={(e) => setSecs(e.target.value)} /><small className="muted">{fmtSeconds(parseInt(secs) || 0)} — applies from the next pick.</small></label>
       <div className="field"><span>Clubs without a GM</span>
         <div className="seg"><button className={cpu === 'auto' ? 'on' : ''} onClick={() => setCpu('auto')}>Auto-pick fast</button><button className={cpu === 'timer' ? 'on' : ''} onClick={() => setCpu('timer')}>Full clock</button></div>
+      </div>
+      <div className="field span2"><span>Pick reveal</span>
+        <div className="seg"><button className={reveal ? 'on' : ''} onClick={() => setReveal(true)}>Suspense reveal for the first 10 picks</button><button className={!reveal ? 'on' : ''} onClick={() => setReveal(false)}>Off</button></div>
+        <small className="muted">A drumroll build-up before each top-10 pick is shown. Adds a few seconds to the clock after each of those picks.</small>
       </div>
       <label className="field"><span>Rounds</span><input type="number" disabled={!lobby} min={1} max={60} value={rounds} onChange={(e) => setRounds(e.target.value)} /></label>
       <div className="field"><span>Order format</span>
@@ -208,7 +213,7 @@ export function ExportPanel({ room, isAdmin }) {
       <div className="export-cards">
         <div className="xcard">
           <h4>Game roster file (.zip)</h4>
-          <p className="muted tiny">Same clubs, logos and coaches as the uploaded file, with every drafted player moved to his new club. Lines, pairs and goalies are set by OVR (12 F, 6 D, 2 G dressed + 3 reserves); the rest go to the farm. Captain letters are cleared and duplicate sweater numbers are renumbered. Import it in game with Locker Room → Rosters → Import Roster File, then pick it on CLUBS when you start the online league.</p>
+          <p className="muted tiny">Same clubs, logos and coaches as the uploaded file, with every drafted player moved to his new club. Lines, pairs and goalies are set by grade (12 F, 6 D, 2 G dressed + 3 reserves); the rest go to the farm. Captain letters are cleared and duplicate sweater numbers are renumbered. Import it in game with Locker Room → Rosters → Import Roster File, then pick it on CLUBS when you start the online league.</p>
           <div className="field">
             <span>Undrafted players</span>
             <div className="seg sm">
@@ -222,7 +227,7 @@ export function ExportPanel({ room, isAdmin }) {
         </div>
         <div className="xcard">
           <h4>Draft results (.csv)</h4>
-          <p className="muted tiny">Every pick with round, club, GM, player, position, OVR and previous club. Opens in any spreadsheet.</p>
+          <p className="muted tiny">Every pick with round, club, GM, player, position, age and grade. Opens in any spreadsheet.</p>
           <button className="btn btn-secondary" disabled={total === 0} onClick={csv}>Download results .csv</button>
         </div>
       </div>
@@ -235,9 +240,9 @@ function DraftGrades({ room }) {
   const rows = room.teams.map((t0) => {
     const t = room.teamMap.get(t0.abbr)
     const mine = room.picks.filter((p) => p.team_abbr === t.abbr && p.player_pid != null).map((p) => room.playerMap.get(p.player_pid)).filter(Boolean)
-    const top = mine.slice().sort((a, b) => b.ovr - a.ovr)
+    const top = mine.slice().sort((a, b) => b.pct - a.pct)
     const core = top.slice(0, Math.min(20, top.length))
-    const score = core.length ? core.reduce((a, p) => a + p.ovr, 0) / core.length : 0
+    const score = core.length ? core.reduce((a, p) => a + p.pct, 0) / core.length : 0
     return { t, n: mine.length, score, best: top[0] }
   }).sort((a, b) => b.score - a.score)
   return (
@@ -246,12 +251,12 @@ function DraftGrades({ room }) {
       {rows.map((r, i) => (
         <div key={r.t.abbr} className="grade-row" style={{ '--tc': r.t.primary_color }}>
           <span className="qn">{i + 1}</span><TeamLogo team={r.t} size={24} /><b>{teamName(r.t)}</b>
-          <span className="muted tiny">{r.best ? `Best: ${r.best.first} ${r.best.last} (${r.best.ovr})` : ''}</span>
-          <div className="gbar"><i style={{ width: `${Math.max(0, (r.score - 50) * 2.2)}%` }} /></div>
-          <b className="mono">{r.score ? r.score.toFixed(1) : '—'}</b>
+          <span className="muted tiny">{r.best ? `Best: ${r.best.first} ${r.best.last} (${r.best.grade})` : ''}</span>
+          <div className="gbar"><i style={{ width: `${Math.max(2, r.score)}%` }} /></div>
+          <b className="mono">{r.score ? gradeFromPct(r.score) : '—'}</b>
         </div>
       ))}
-      <p className="footnote">Average OVR of each club's top 20 drafted players.</p>
+      <p className="footnote">Average grade of each club's top 20 drafted players.</p>
     </div>
   )
 }

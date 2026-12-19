@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, rpc, publicUrl } from './supabase'
-import { contractInfo } from './roster'
+import { contractInfo, gradeFromPct, poolPercentiles } from './roster'
 
 async function fetchAll(table, draftId, order) {
   const out = []
@@ -153,7 +153,11 @@ export function useDraftRoom(code, seat) {
     const teamMap = new Map(teams.map((t) => [t.abbr, { ...t, logoUrl: t.logo && draft?.asset_base ? `${draft.asset_base}/logos/${t.logo}` : null }]))
     const takenBy = new Map()
     for (const pk of picks) if (pk.player_pid != null) takenBy.set(pk.player_pid, pk)
-    const enriched = players.map((p) => ({ ...p, contract: contractInfo({ ...p.data, age: p.age }, p.ovr), pick: takenBy.get(p.pid) || null }))
+    const pcts = poolPercentiles(players)
+    const enriched = players.map((p) => {
+      const pct = pcts.get(p.pid) ?? 50
+      return { ...p, pct, grade: gradeFromPct(pct), contract: contractInfo({ ...p.data, age: p.age }, p.ovr), pick: takenBy.get(p.pid) || null }
+    })
     const playerMap = new Map(enriched.map((p) => [p.pid, p]))
     const current = picks.find((p) => p.overall === draft?.current_pick) || null
     const myTeams = me?.participant_id ? teams.filter((t) => t.participant_id === me.participant_id).map((t) => t.abbr) : []

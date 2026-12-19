@@ -33,9 +33,10 @@ export function fmtSeconds(s) {
   return `${Math.floor(s / 60)}m ${s % 60}s`
 }
 
-export function OvrBadge({ ovr, size = 'md' }) {
-  const tier = ovr >= 85 ? 'elite' : ovr >= 78 ? 'high' : ovr >= 70 ? 'mid' : 'low'
-  return <span className={`ovr ovr-${tier} ovr-${size}`}>{ovr}</span>
+export function GradeBadge({ grade, size = 'md' }) {
+  const L = (grade || '?')[0]
+  const tier = L === 'A' ? 'a' : L === 'B' ? 'b' : L === 'C' ? 'c' : 'd'
+  return <span className={`grade grade-${tier} grade-${size}`}>{grade}</span>
 }
 
 export function PosChip({ pos }) {
@@ -86,8 +87,8 @@ export function Brand({ small }) {
   return (
     <a href="/" className={`brand ${small ? 'brand-sm' : ''}`}>
       <svg viewBox="0 0 64 64" width={small ? 26 : 34} height={small ? 26 : 34} aria-hidden>
-        <rect width="64" height="64" rx="14" fill="#0e1729" stroke="#24324d" />
-        <path d="M14 44 L32 14 L50 44" fill="none" stroke="#5ee1ff" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+        <rect width="64" height="64" rx="14" fill="#111113" stroke="#2e2f34" />
+        <path d="M14 44 L32 14 L50 44" fill="none" stroke="#f4f4f5" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
         <circle cx="32" cy="46" r="6" fill="#ff3b4e" />
       </svg>
       <span className="brand-word">BARNBURNERS <b>DRAFT ROOM</b></span>
@@ -95,22 +96,3 @@ export function Brand({ small }) {
   )
 }
 
-// short beep when you're on the clock
-let ac
-export function beep() {
-  try {
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)()
-    const o = ac.createOscillator(), g = ac.createGain()
-    o.type = 'triangle'; o.frequency.value = 880
-    g.gain.setValueAtTime(0.0001, ac.currentTime)
-    g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + 0.02)
-    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.5)
-    o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5)
-    const o2 = ac.createOscillator(), g2 = ac.createGain()
-    o2.type = 'triangle'; o2.frequency.value = 1320
-    g2.gain.setValueAtTime(0.0001, ac.currentTime + 0.18)
-    g2.gain.exponentialRampToValueAtTime(0.2, ac.currentTime + 0.2)
-    g2.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.7)
-    o2.connect(g2).connect(ac.destination); o2.start(ac.currentTime + 0.18); o2.stop(ac.currentTime + 0.7)
-  } catch {}
-}
