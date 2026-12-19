@@ -547,3 +547,19 @@ body { background: radial-gradient(1100px 520px at 75% -12%, #1d1d22 0%, transpa
 .rv-skip { margin-top: 34px; color: #ffffff55; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
 .phase-show .rv-bg { animation: flash .6s ease-out; }
 @keyframes flash { 0% { filter: brightness(2.2) } }
+
+/* reveal beats: each beat lands with a shake and turns the glow up */
+.reveal .rv-logo { box-shadow: 0 0 0 2px #ffffff14, 0 0 calc(60px + var(--lvl, 0) * 40px) color-mix(in srgb, var(--tc) 70%, transparent); transition: box-shadow .4s; }
+.reveal .rv-bg { filter: brightness(calc(.75 + var(--lvl, 0) * .12)); transition: filter .5s; }
+.rv-beat { margin-top: 22px; min-height: 64px; font-family: var(--head); font-style: italic; font-weight: 800; text-transform: uppercase; font-size: clamp(30px, 5vw, 52px); letter-spacing: .02em; animation: beatIn .45s cubic-bezier(.2,1.5,.4,1); }
+.rv-beat .rv-wait { font-style: normal; font-weight: 600; font-size: 22px; letter-spacing: .25em; color: #ffffffb3; }
+.rv-beat-grade { display: inline-flex; align-items: center; gap: 16px; }
+@keyframes beatIn { from { transform: scale(1.6); opacity: 0; filter: blur(6px) } }
+.reveal.shake .rv-inner { animation: rvShake .4s linear; }
+.reveal.shake-2 .rv-inner { animation-name: rvShake2; } .reveal.shake-3 .rv-inner { animation-name: rvShake3; }
+@keyframes rvShake { 20% { transform: translate(-4px, 2px) } 40% { transform: translate(4px, -3px) } 60% { transform: translate(-3px, 3px) } 80% { transform: translate(2px, -1px) } }
+@keyframes rvShake2 { 20% { transform: translate(-7px, 3px) } 40% { transform: translate(6px, -5px) } 60% { transform: translate(-5px, 4px) } 80% { transform: translate(3px, -2px) } }
+@keyframes rvShake3 { 15% { transform: translate(-11px, 5px) } 30% { transform: translate(10px, -8px) } 45% { transform: translate(-8px, 7px) } 60% { transform: translate(6px, -4px) } 80% { transform: translate(-3px, 2px) } }
+.rv-lamp { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 0%, #e4002b88, transparent 60%); animation: lamp 1s ease-in-out 3; mix-blend-mode: screen; }
+@keyframes lamp { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
+.rv-beat-grade .grade { font-size: .85em; padding: 2px 16px; border-radius: 12px; font-style: normal; }
