@@ -161,20 +161,15 @@ function assignRoster(rows) {
   }
   const pool = [...pro]
   const out = []
-  const g1 = take(pool, (r) => r.pos === 'G'); if (g1) out.push([g1, 'G1'])
-  const g2 = take(pool, (r) => r.pos === 'G'); if (g2) out.push([g2, 'G2'])
-  for (const u of ['D1', 'D2', 'D3']) {
-    const l = take(pool, (r) => r.pos === 'LD') || take(pool, (r) => groupOf(r.pos) === 'D')
-    if (l) out.push([l, u])
-    const rr = take(pool, (r) => r.pos === 'RD') || take(pool, (r) => groupOf(r.pos) === 'D')
-    if (rr) out.push([rr, u])
+  // Each line/pair slot is a unit + position, and the game allows one player per slot.
+  // A slot takes a natural fit first; otherwise the best player from the same group moves over and is listed there.
+  const fill = (unit, slotPos, group) => {
+    const r = take(pool, (x) => x.pos === slotPos) || take(pool, (x) => groupOf(x.pos) === group)
+    if (r) out.push([{ ...r, pos: slotPos }, unit])
   }
-  for (const u of ['L1', 'L2', 'L3', 'L4']) {
-    for (const p of ['LW', 'C', 'RW']) {
-      const f = take(pool, (r) => r.pos === p) || take(pool, (r) => groupOf(r.pos) === 'F')
-      if (f) out.push([f, u])
-    }
-  }
+  fill('G1', 'G', 'G'); fill('G2', 'G', 'G')
+  for (const u of ['D1', 'D2', 'D3']) { fill(u, 'LD', 'D'); fill(u, 'RD', 'D') }
+  for (const u of ['L1', 'L2', 'L3', 'L4']) { fill(u, 'LW', 'F'); fill(u, 'C', 'F'); fill(u, 'RW', 'F') }
   for (let i = 0; i < 3; i++) { const r = take(pool, () => true); if (r) out.push([r, 'RESERVE']) }
   const farm = [...pool, ...forcedFarm].sort((a, b) => b._ovr - a._ovr)
   const dropped = farm.splice(27)
