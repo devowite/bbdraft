@@ -62,6 +62,7 @@ export default function RevealOverlay({ room, pick, onDone }) {
         {shown && (
           <div className="rv-player">
             <div className="rv-name"><span>{p.first}</span><b>{p.last}</b></div>
+            {p.arch && <div className="rv-arch">{p.arch.name}</div>}
             <div className="rv-meta">
               <PosChip pos={p.pos} />
               <GradeBadge grade={p.grade} size="lg" />

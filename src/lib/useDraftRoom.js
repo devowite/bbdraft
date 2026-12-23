@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, rpc, publicUrl } from './supabase'
 import { contractInfo, gradeFromPct, poolPercentiles } from './roster'
+import { assignArchetypes } from './archetypes'
 
 async function fetchAll(table, draftId, order) {
   const out = []
@@ -148,15 +149,21 @@ export function useDraftRoom(code, seat) {
     }
   }, [draft, serverNow])
 
+  // archetypes and grades depend only on the pool, not on picks
+  const pool = useMemo(() => {
+    const pcts = poolPercentiles(players)
+    const withPct = players.map((p) => ({ ...p, pct: pcts.get(p.pid) ?? 50 }))
+    return { pcts, arch: assignArchetypes(withPct) }
+  }, [players])
+
   // ---------- derived ----------
   const derived = useMemo(() => {
     const teamMap = new Map(teams.map((t) => [t.abbr, { ...t, logoUrl: t.logo && draft?.asset_base ? `${draft.asset_base}/logos/${t.logo}` : null }]))
     const takenBy = new Map()
     for (const pk of picks) if (pk.player_pid != null) takenBy.set(pk.player_pid, pk)
-    const pcts = poolPercentiles(players)
     const enriched = players.map((p) => {
-      const pct = pcts.get(p.pid) ?? 50
-      return { ...p, pct, grade: gradeFromPct(pct), contract: contractInfo({ ...p.data, age: p.age }, p.ovr), pick: takenBy.get(p.pid) || null }
+      const pct = pool.pcts.get(p.pid) ?? 50
+      return { ...p, pct, grade: gradeFromPct(pct), arch: pool.arch.get(p.pid), contract: contractInfo({ ...p.data, age: p.age }, p.ovr), pick: takenBy.get(p.pid) || null }
     })
     const playerMap = new Map(enriched.map((p) => [p.pid, p]))
     const current = picks.find((p) => p.overall === draft?.current_pick) || null
@@ -166,7 +173,7 @@ export function useDraftRoom(code, seat) {
     const made = picks.filter((p) => p.player_pid != null).sort((a, b) => b.overall - a.overall)
     const partMap = new Map(participants.map((p) => [p.id, p]))
     return { teamMap: teamMap, playerMap, players: enriched, current, myTeams, isMyTurn, upcoming, made, partMap }
-  }, [teams, players, picks, draft, me, participants])
+  }, [teams, players, picks, draft, me, participants, pool])
 
   const remainingMs = useMemo(() => {
     if (!draft) return null

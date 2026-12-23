@@ -3,17 +3,23 @@ import { GOALIE_ATTRS, SKATER_ATTRS, fmtMoney, groupOf } from '../lib/roster'
 import { GradeBadge, Modal, PosChip, TeamLogo, teamName, titleCase } from './ui'
 
 const avg = (d, ks) => { const v = ks.map((k) => parseFloat(d[k])).filter((x) => !isNaN(x)); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null }
+// Grouped columns, following what each rating does in the game guide
 const SK_COLS = [
-  ['SPD', (d) => avg(d, ['speed', 'agility'])],
-  ['SHT', (d) => avg(d, ['wrist_shot', 'slap_shot', 'accuracy'])],
-  ['PLY', (d) => avg(d, ['passing', 'hands'])],
-  ['DEF', (d) => avg(d, ['body_check', 'stick_check'])],
-  ['PHY', (d) => avg(d, ['toughness', 'stamina'])],
+  ['SKT', (d) => avg(d, ['speed', 'agility']), 'Skating: full-stride speed plus agility (first strides, turns, edges).'],
+  ['SHT', (d) => avg(d, ['wrist_shot', 'slap_shot', 'accuracy']), 'Shooting: wrist and slap shot power plus accuracy.'],
+  ['PLY', (d) => avg(d, ['passing', 'hands']), 'Playmaking: passing plus hands (dekes, loose pucks, receiving passes, tip-ins).'],
+  ['DEF', (d) => parseInt(d.stick_check) || null, 'Defense: stick check, the poke-check reach that also makes him harder to deke.'],
+  ['PHY', (d) => avg(d, ['body_check', 'toughness']), 'Physical: how hard he hits plus how well he takes a hit.'],
+  ['STA', (d) => parseInt(d.stamina) || null, 'Stamina: how quickly he tires. Burst uses the same energy.'],
+  ['FO', (d) => parseInt(d.faceoff) || null, 'Faceoff: matters most for centers.'],
 ]
 const G_COLS = [
-  ['REF', (d) => parseInt(d.reflexes) || null], ['GLV', (d) => parseInt(d.glove) || null],
-  ['BLK', (d) => parseInt(d.blocker) || null], ['POS', (d) => parseInt(d.positioning) || null],
-  ['REB', (d) => parseInt(d.rebound) || null],
+  ['REF', (d) => parseInt(d.reflexes) || null, 'Reflex: reaction speed, and how often he gets a piece of a shot.'],
+  ['GLV', (d) => parseInt(d.glove) || null, 'Glove hand reach.'],
+  ['BLK', (d) => parseInt(d.blocker) || null, 'Blocker hand reach.'],
+  ['POS', (d) => parseInt(d.positioning) || null, 'Position: side-to-side movement, cutting angles, reading the shooter.'],
+  ['REB', (d) => parseInt(d.rebound) || null, 'Rebound control: corners, not the slot.'],
+  ['PCK', (d) => parseInt(d.puck_play) || null, 'Puckplay: moving the puck up to his defensemen.'],
 ]
 const heat = (v) => (v == null ? '' : v >= 85 ? 'h5' : v >= 78 ? 'h4' : v >= 70 ? 'h3' : v >= 60 ? 'h2' : 'h1')
 const POS_FILTERS = ['ALL', 'F', 'C', 'LW', 'RW', 'D', 'LD', 'RD', 'G']
@@ -24,6 +30,7 @@ export function PlayersTab({ room, queue, toggleQueue, onOpen, onDraft, canDraft
   const [avail, setAvail] = useState(true)
   const [onlyQ, setOnlyQ] = useState(false)
   const [sort, setSort] = useState({ k: 'ovr', dir: -1 })
+  const [arch, setArch] = useState('')
   const qset = useMemo(() => new Set(queue), [queue])
   const goalieView = pos === 'G'
   const cols = goalieView ? G_COLS : SK_COLS
@@ -32,6 +39,7 @@ export function PlayersTab({ room, queue, toggleQueue, onOpen, onDraft, canDraft
     const s = q.trim().toLowerCase()
     let list = room.players.filter((p) => {
       if (avail && p.pick) return false
+      if (arch && p.arch?.name !== arch) return false
       if (onlyQ && !qset.has(p.pid)) return false
       if (pos === 'F' && groupOf(p.pos) !== 'F') return false
       if (pos === 'D' && groupOf(p.pos) !== 'D') return false
@@ -51,7 +59,7 @@ export function PlayersTab({ room, queue, toggleQueue, onOpen, onDraft, canDraft
     }
     list = list.slice().sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || b.pct - a.pct })
     return list
-  }, [room.players, q, pos, avail, onlyQ, qset, sort, cols])
+  }, [room.players, q, pos, avail, onlyQ, qset, sort, cols, arch])
 
   const th = (k, label, cls = '') => (
     <th className={`${cls} sortable ${sort.k === k ? 'sorted' : ''}`} onClick={() => setSort((s) => ({ k, dir: s.k === k ? -s.dir : k === 'name' || k === 'age' ? 1 : -1 }))}>
@@ -67,6 +75,10 @@ export function PlayersTab({ room, queue, toggleQueue, onOpen, onDraft, canDraft
         <div className="seg sm">
           {POS_FILTERS.map((p) => <button key={p} className={pos === p ? 'on' : ''} onClick={() => setPos(p)}>{p === 'ALL' ? 'All' : p}</button>)}
         </div>
+        <select value={arch} onChange={(e) => setArch(e.target.value)} className="sm-select" aria-label="Player type">
+          <option value="">All player types</option>
+          {[...new Set(room.players.filter((p) => pos === 'ALL' || (pos === 'F' ? groupOf(p.pos) === 'F' : pos === 'D' ? groupOf(p.pos) === 'D' : p.pos === pos)).map((p) => p.arch?.name).filter(Boolean))].sort().map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
         <label className="toggle"><input type="checkbox" checked={avail} onChange={(e) => setAvail(e.target.checked)} /> Available</label>
         <label className="toggle"><input type="checkbox" checked={onlyQ} onChange={(e) => setOnlyQ(e.target.checked)} /> Shortlist</label>
         <span className="muted count">{rows.length} players</span>
@@ -81,7 +93,7 @@ export function PlayersTab({ room, queue, toggleQueue, onOpen, onDraft, canDraft
               {th('age', 'Age', 'num')}
               {th('ovr', 'Grade', 'num')}
               {hasPot && th('pot', 'POT', 'num')}
-              {cols.map(([k]) => <th key={k} className={`num sortable ${sort.k === k ? 'sorted' : ''}`} onClick={() => setSort((s) => ({ k, dir: s.k === k ? -s.dir : -1 }))}>{k}{sort.k === k ? (sort.dir < 0 ? ' ↓' : ' ↑') : ''}</th>)}
+              {cols.map(([k, , tip]) => <th key={k} title={tip} className={`num sortable ${sort.k === k ? 'sorted' : ''}`} onClick={() => setSort((s) => ({ k, dir: s.k === k ? -s.dir : -1 }))}>{k}{sort.k === k ? (sort.dir < 0 ? ' ↓' : ' ↑') : ''}</th>)}
               {th('val', 'Value', 'num')}
               <th className="c-act" />
             </tr>
@@ -96,7 +108,7 @@ export function PlayersTab({ room, queue, toggleQueue, onOpen, onDraft, canDraft
                   </td>
                   <td className="c-name">
                     <b>{p.first} {p.last}</b>
-                    <small>{p.data.shoots ? `Shoots ${p.data.shoots}` : ''}{p.data.height_in ? ` · ${Math.floor(p.data.height_in / 12)}'${p.data.height_in % 12}"` : ''}{p.data.weight_lb ? ` · ${p.data.weight_lb} lb` : ''}</small>
+                    <small title={p.arch?.desc}><span className="arch-name">{p.arch?.name}</span>{p.arch?.traits?.length ? ` · ${p.arch.traits.join(' · ')}` : ''}</small>
                   </td>
                   <td><PosChip pos={p.pos} /></td>
                   <td className="num">{p.age ?? '—'}</td>
@@ -119,7 +131,7 @@ export function PlayersTab({ room, queue, toggleQueue, onOpen, onDraft, canDraft
         {rows.length > 400 && <div className="muted center pad">Showing the top 400 — narrow your search to see more.</div>}
         {rows.length === 0 && <div className="empty">No players match.</div>}
       </div>
-      <p className="footnote">Grades rank each player against everyone else in this draft at his position (forwards, defense, goalies): A+ is the top few percent, C+ is about average. * Value is estimated from ratings and age when the roster file has no salary.</p>
+      <p className="footnote">Grades rank each player's OVR (the game's plain average of all his ratings) against everyone else in this draft at his position: A+ is the top few percent, C+ is about average. Player types describe his style; hover any column or type for details. * Value is estimated from ratings and age when the roster file has no salary.</p>
     </div>
   )
 }
@@ -155,12 +167,18 @@ export function PlayerModal({ room, pid, onClose, queue, toggleQueue, canDraft, 
             {d.potential && <small>POT {d.potential}</small>}
           </div>
         </div>
+        {p.arch && (
+          <div className="pcard-arch">
+            <div className="pa-head"><b>{p.arch.name}</b>{isG && <span className="muted tiny">Goalie style, set by his best rating</span>}{p.arch.traits?.map((t) => <span key={t} className="trait">{t}</span>)}</div>
+            <p>{p.arch.desc}</p>
+          </div>
+        )}
         <div className="pcard-grid">
           <div className="pcard-attrs">
-            {attrs.map(([k, label]) => {
+            {attrs.map(([k, label, , help]) => {
               const v = parseInt(d[k])
               return (
-                <div key={k} className="attr">
+                <div key={k} className="attr" title={help}>
                   <span className="attr-l">{label}</span>
                   <div className="bar"><i className={heat(v)} style={{ width: `${isNaN(v) ? 0 : v}%` }} /></div>
                   <b className="attr-v">{isNaN(v) ? '—' : v}</b>

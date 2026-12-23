@@ -72,7 +72,7 @@ function Row({ r, n, cells, room, onOpen, isAdmin, onReassign, curRef }) {
             className={`bc ${p ? `filled g-${g}` : ''} ${isCur ? 'cur' : ''}`}
             style={{ '--tc': t?.primary_color }}
             onClick={() => (p ? onOpen(p.pid) : isAdmin && !p ? onReassign(pk) : null)}
-            title={!p && isAdmin ? 'Click to give this pick to another club' : ''}>
+            title={p ? `${p.first} ${p.last}: ${p.arch?.name || ''}` : isAdmin ? 'Click to give this pick to another club' : ''}>
             <div className="bc-top"><span>{pk.overall}</span>{moved && <span className="moved"><TeamLogo team={t} size={14} />{t.abbr}</span>}{pk.auto && <span className="auto" title="Auto-pick">A</span>}</div>
             {p ? (
               <>
@@ -105,7 +105,7 @@ export function TeamsTab({ room, onOpen, defaultTeam }) {
       <div className="tsec-h"><b>{title}</b><span className={list.length >= need ? 'ok' : 'need'}>{list.length}/{need}</span></div>
       {list.map(({ pk, p }) => (
         <div key={p.pid} className="trow" onClick={() => onOpen(p.pid)}>
-          <PosChip pos={p.pos} /><b>{p.first} {p.last}</b><span className="dim">{p.age}</span><GradeBadge grade={p.grade} size="sm" /><span className="dim">#{pk.overall}</span>
+          <PosChip pos={p.pos} /><b>{p.first} {p.last}<small className="arch-name"> {p.arch?.name}</small></b><span className="dim">{p.age}</span><GradeBadge grade={p.grade} size="sm" /><span className="dim">#{pk.overall}</span>
         </div>
       ))}
       {!list.length && <div className="dim tiny pad-s">None yet</div>}

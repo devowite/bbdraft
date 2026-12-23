@@ -1,37 +1,38 @@
 import JSZip from 'jszip'
 import Papa from 'papaparse'
 
+// Names match the in-game player card; help text paraphrases the game guide.
 export const SKATER_ATTRS = [
-  ['speed', 'Speed', 'SPD'], ['agility', 'Agility', 'AGI'], ['stamina', 'Stamina', 'STA'],
-  ['passing', 'Passing', 'PAS'], ['hands', 'Hands', 'HND'], ['wrist_shot', 'Wrist Shot', 'WRS'],
-  ['slap_shot', 'Slap Shot', 'SLP'], ['accuracy', 'Accuracy', 'ACC'], ['faceoff', 'Faceoff', 'FO'],
-  ['body_check', 'Body Check', 'BCH'], ['stick_check', 'Stick Check', 'SCH'],
-  ['discipline', 'Discipline', 'DIS'], ['toughness', 'Toughness', 'TGH'],
+  ['speed', 'Speed', 'SPD', 'How fast he goes at full stride.'],
+  ['agility', 'Agility', 'AGI', 'First strides, tight turns and edges in hard cuts. Also quicker dekes, and staying with a player who is deking him.'],
+  ['stamina', 'Stamina', 'STA', 'How quickly he tires. Burst uses the same energy. Tired players are slower, turn worse, hit softer and take more penalties.'],
+  ['passing', 'Passing', 'PAS', 'Harder passes that land on the tape. Low passing drifts off target, more so on long passes.'],
+  ['slap_shot', 'Slap', 'SLP', 'How hard the slap shot is at full wind-up.'],
+  ['wrist_shot', 'Wrist', 'WRS', 'How hard the wrist shot is.'],
+  ['accuracy', 'Accuracy', 'ACC', 'How close the puck goes to where he aimed.'],
+  ['body_check', 'Check', 'CHK', 'How hard he hits and how soon he can throw another. Also weight behind his punches.'],
+  ['stick_check', 'Stick Check', 'STK', 'Poke-check reach and how fast he can poke again. Also makes him harder to deke.'],
+  ['discipline', 'Discipline', 'DIS', 'How often the ref catches a slash, hook or trip on a poke. Low discipline also drops the gloves sooner.'],
+  ['hands', 'Hands', 'HND', 'Stickhandling: wider, faster dekes, picks up loose pucks from further away, handles hard passes and gets a stick on tip-ins.'],
+  ['faceoff', 'Faceoff', 'FO', 'Against the other center, the better he is the more time he has to win the draw.'],
+  ['toughness', 'Toughness', 'TGH', 'How well he takes a hit: back in the play faster, keeps his helmet, gets hurt less, more health in a fight.'],
 ]
 export const GOALIE_ATTRS = [
-  ['reflexes', 'Reflexes', 'REF'], ['glove', 'Glove', 'GLV'], ['blocker', 'Blocker', 'BLK'],
-  ['positioning', 'Positioning', 'POS'], ['rebound', 'Rebound Control', 'REB'], ['puck_play', 'Puck Play', 'PCK'],
+  ['reflexes', 'Reflex', 'REF', 'How fast he reacts to a shot, and how often he gets a piece of one.'],
+  ['glove', 'Glove', 'GLV', 'Reach of the glove hand. Shooters aim at the weaker hand.'],
+  ['blocker', 'Blocker', 'BLK', 'Reach of the blocker hand. Shooters aim at the weaker hand.'],
+  ['positioning', 'Position', 'POS', 'How quickly he moves side to side, how far he comes out to cut the angle, and how well he reads a wind-up or deke.'],
+  ['rebound', 'Rebound', 'REB', 'Good control sends the puck to the corner; bad control sends it to the slot.'],
+  ['puck_play', 'Puckplay', 'PCK', 'How fast and how hard he moves the puck up to the defensemen.'],
 ]
-
-const W = {
-  F: { speed: 10, agility: 8, stamina: 5, passing: 12, hands: 13, wrist_shot: 12, slap_shot: 7, accuracy: 12, faceoff: 2, body_check: 4, stick_check: 5, discipline: 3, toughness: 4 },
-  C: { speed: 9, agility: 8, stamina: 5, passing: 14, hands: 13, wrist_shot: 10, slap_shot: 5, accuracy: 10, faceoff: 10, body_check: 3, stick_check: 6, discipline: 3, toughness: 4 },
-  D: { speed: 8, agility: 7, stamina: 6, passing: 12, hands: 7, wrist_shot: 4, slap_shot: 10, accuracy: 6, faceoff: 0, body_check: 13, stick_check: 14, discipline: 6, toughness: 7 },
-  G: { reflexes: 25, glove: 18, blocker: 16, positioning: 22, rebound: 13, puck_play: 6 },
-}
 
 export const groupOf = (pos) => (pos === 'G' ? 'G' : pos === 'LD' || pos === 'RD' ? 'D' : 'F')
 
+// The game's OVR: the plain average of every rating on the card, nothing weighted.
 export function computeOvr(row) {
-  const pos = (row.pos || '').toUpperCase()
-  const w = pos === 'G' ? W.G : pos === 'C' ? W.C : groupOf(pos) === 'D' ? W.D : W.F
-  let sum = 0, tw = 0
-  for (const [k, wt] of Object.entries(w)) {
-    const v = parseFloat(row[k])
-    if (!isNaN(v) && wt > 0) { sum += v * wt; tw += wt }
-  }
-  if (!tw) return 50
-  return Math.round(sum / tw)
+  const keys = (row.pos || '').toUpperCase() === 'G' ? GOALIE_ATTRS : SKATER_ATTRS
+  const vals = keys.map(([k]) => parseFloat(row[k])).filter((v) => !isNaN(v))
+  return vals.length ? Math.round(vals.reduce((a, v) => a + v, 0) / vals.length) : 50
 }
 
 // $M per season. Uses the file's salary when present, else an estimate from OVR and age.
