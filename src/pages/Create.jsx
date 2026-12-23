@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Brand, TeamLogo, fmtSeconds, teamName, useToast } from '../components/ui'
-import { parseRosterZip } from '../lib/roster'
+import { parseRosterZip, poolPercentiles } from '../lib/roster'
+import { assignArchetypes } from '../lib/archetypes'
 import { BUCKET, publicUrl, rpc, setSeat, supabase } from '../lib/supabase'
 
 // Storage bucket's per-file limit (Supabase). Keep in step with storage.buckets.file_size_limit.
@@ -114,7 +115,10 @@ export default function Create() {
         primary: t.primary, secondary: t.secondary, tertiary: t.tertiary,
         logo: logoNames[t.abbr] || null, order_pos: order.indexOf(t.abbr) + 1,
       }))
+      const pcts = poolPercentiles(roster.players)
+      const arch = assignArchetypes(roster.players.map((p) => ({ ...p, pct: pcts.get(p.pid) })))
       const playersPayload = roster.players.map((p) => ({
+        arch: arch.get(p.pid)?.id || null,
         pid: p.pid, first: p.first, last: p.last, pos: p.pos, age: p.age, ovr: p.ovr, orig_abbr: p.orig_abbr,
         data: Object.fromEntries(Object.entries(p.data).filter(([, v]) => v !== '' && v != null)),
       }))

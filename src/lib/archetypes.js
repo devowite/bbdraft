@@ -163,3 +163,12 @@ function goalieTraits(p) {
   if (t.length < 2 && age >= 34) t.push('Veteran')
   return t.slice(0, 2)
 }
+
+// CPU club identities (assigned when the draft starts). Scheme fits get a small, capped bonus in auto-pick.
+export const SCHEMES = {
+  speed: { name: 'Run & Gun', desc: 'Speed and skill: speedsters, danglers, energy forwards, puck-moving and offensive defensemen.' },
+  heavy: { name: 'Heavy', desc: 'Size and sandpaper: power forwards, grinders, net-front bodies, bruisers and point bombers.' },
+  defense: { name: 'Defense First', desc: 'Keep it out of the net: shutdown and two-way forwards, faceoff aces, shutdown defensemen.' },
+  firepower: { name: 'Firepower', desc: 'Score in bunches: snipers, playmakers, heavy shooters, point bombers and offensive defensemen.' },
+  balanced: { name: 'Two-Way', desc: 'No weak spots: franchise and two-way players, energy forwards, puck movers.' },
+}

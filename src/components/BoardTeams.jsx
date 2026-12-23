@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fmtMoney, gradeFromPct, groupOf } from '../lib/roster'
 import { GradeBadge, PosChip, TeamLogo, teamName } from './ui'
+import { SCHEMES } from '../lib/archetypes'
 
 export function BoardTab({ room, onOpen, isAdmin, onReassign }) {
   const { draft, picks, teams, teamMap, playerMap } = room
@@ -40,7 +41,7 @@ export function BoardTab({ room, onOpen, isAdmin, onReassign }) {
             <div key={pk.overall} className="bh" style={{ '--tc': t?.primary_color }}>
               <TeamLogo team={t} size={26} />
               <b>{t?.abbr}</b>
-              <small>{t?.participant_id ? room.partMap.get(t.participant_id)?.name || 'GM' : 'CPU'}</small>
+              <small title={!t?.participant_id && SCHEMES[t?.scheme] ? SCHEMES[t.scheme].desc : ''}>{t?.participant_id ? room.partMap.get(t.participant_id)?.name || 'GM' : SCHEMES[t?.scheme] ? `CPU · ${SCHEMES[t.scheme].name}` : 'CPU'}</small>
             </div>
           )
         })}
@@ -132,6 +133,7 @@ export function TeamsTab({ room, onOpen, defaultTeam }) {
             <div>
               <h2>{teamName(t)}</h2>
               <p>{gm ? `GM: ${gm}` : 'CPU-controlled'} · {t.conference} {t.division}</p>
+              {!gm && SCHEMES[t.scheme] && <p className="identity" title={SCHEMES[t.scheme].desc}><b>Identity: {SCHEMES[t.scheme].name}</b> · {SCHEMES[t.scheme].desc}</p>}
             </div>
             <div className="team-stats">
               <div><b>{roster.length}</b><span>Players</span></div>
