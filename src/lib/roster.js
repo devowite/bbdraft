@@ -216,11 +216,32 @@ export function buildExportRows({ picks, players, teams, undrafted = 'drop' }) {
   return { rows, warnings }
 }
 
-export async function buildRosterZip({ zipUrl, draftName, picks, players, teams, undrafted }) {
-  const res = await fetch(zipUrl)
-  if (!res.ok) throw new Error('Could not download the original roster file.')
-  const zip = await JSZip.loadAsync(await res.blob())
+// Is the stored original available? (Large roster mods are not stored.)
+export async function originalAvailable(zipUrl) {
+  try { const r = await fetch(zipUrl, { method: 'HEAD' }); return r.ok } catch { return false }
+}
+
+// Check a locally chosen file is the same roster the draft was built from.
+async function verifyOriginal(zip, prefix, players) {
+  const f = zip.file(prefix + 'players.csv')
+  if (!f) throw new Error("That zip has no players.csv. Choose the roster file this draft was created from.")
+  const rows = parseCsv(await f.async('string')).data
+  const sample = players.slice(0, 60)
+  const bad = sample.filter((p) => ((rows[p.pid - 1]?.last || '').trim() || 'Unnamed') !== p.last).length
+  if (bad > sample.length * 0.1) throw new Error("That isn't the roster file this draft was created from. Choose the same zip that was uploaded at setup.")
+}
+
+export async function buildRosterZip({ zipUrl, zipFile, draftName, picks, players, teams, undrafted }) {
+  let src = zipFile
+  if (!src) {
+    const res = await fetch(zipUrl).catch(() => null)
+    if (!res || !res.ok) { const e = new Error('Choose the original roster file to build the export.'); e.code = 'NEED_ORIGINAL'; throw e }
+    src = await res.blob()
+  }
+  const zip = await JSZip.loadAsync(src)
   const prefix = findPrefix(zip)
+  if (prefix == null) throw new Error('No players.csv found in that zip.')
+  if (zipFile) await verifyOriginal(zip, prefix, players)
   const headerTxt = await zip.file(prefix + 'players.csv').async('string')
   const fields = parseCsv(headerTxt).meta.fields
   const { rows, warnings } = buildExportRows({ picks, players, teams, undrafted })

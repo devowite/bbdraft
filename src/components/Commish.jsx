@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Modal, TeamLogo, fmtSeconds, teamName, useToast } from './ui'
 import { rpc } from '../lib/supabase'
-import { buildRosterZip, download, gradeFromPct, resultsCsv } from '../lib/roster'
+import { buildRosterZip, download, gradeFromPct, originalAvailable, resultsCsv } from '../lib/roster'
 
 const toLocalInput = (iso) => {
   if (!iso) return ''
@@ -186,16 +186,21 @@ export function ExportPanel({ room, isAdmin }) {
   const total = room.made.length
   const left = room.players.filter((p) => !p.pick).length
 
-  async function zip() {
+  const [stored, setStored] = useState(null)
+  const fileRef = useRef(null)
+  useEffect(() => { originalAvailable(room.zipUrl).then(setStored) }, [room.zipUrl])
+  async function zip(zipFile) {
     setBusy(true)
     try {
       const { blob, warnings, count } = await buildRosterZip({
-        zipUrl: room.zipUrl, draftName: draft.name, picks: room.picks, players: room.players, teams: room.teams, undrafted,
+        zipUrl: room.zipUrl, zipFile, draftName: draft.name, picks: room.picks, players: room.players, teams: room.teams, undrafted,
       })
       download(blob, `${draft.name.replace(/[^\w\- ]+/g, '').trim() || 'draft'} roster.zip`)
       toast(`Roster file built with ${count} players.`, 'ok')
       warnings.forEach((w) => toast(w, 'info'))
-    } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+    } catch (e) {
+      if (e.code === 'NEED_ORIGINAL') { setStored(false); toast(e.message, 'info') } else toast(e.message, 'error')
+    } finally { setBusy(false) }
   }
   function csv() {
     const text = resultsCsv({ picks: room.picks, players: room.players, teams: room.teams, participants: room.participants })
@@ -221,7 +226,15 @@ export function ExportPanel({ room, isAdmin }) {
               <button className={undrafted === 'original' ? 'on' : ''} onClick={() => setUndrafted('original')}>Keep on original club</button>
             </div>
           </div>
-          <button className="btn btn-primary" disabled={busy || (!done && !isAdmin) || total === 0} onClick={zip}>{busy ? 'Building…' : 'Download roster .zip'}</button>
+          {stored === false ? (
+            <div className="local-src">
+              <p className="muted tiny">This roster file was too big to keep online. Choose the same zip that was uploaded when the draft was created. It stays on your computer; nothing is uploaded.</p>
+              <input ref={fileRef} type="file" accept=".zip,application/zip" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) zip(f) }} />
+              <button className="btn btn-primary" disabled={busy || (!done && !isAdmin) || total === 0} onClick={() => fileRef.current?.click()}>{busy ? 'Building…' : 'Choose roster file & download'}</button>
+            </div>
+          ) : (
+            <button className="btn btn-primary" disabled={busy || stored === null || (!done && !isAdmin) || total === 0} onClick={() => zip()}>{busy ? 'Building…' : 'Download roster .zip'}</button>
+          )}
           {!done && !isAdmin && <p className="muted tiny">Available when the draft is complete.</p>}
           {!done && isAdmin && total > 0 && <p className="muted tiny">The draft isn't finished — this exports the picks made so far.</p>}
         </div>

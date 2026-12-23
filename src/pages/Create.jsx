@@ -4,6 +4,10 @@ import { Brand, TeamLogo, fmtSeconds, teamName, useToast } from '../components/u
 import { parseRosterZip } from '../lib/roster'
 import { BUCKET, publicUrl, rpc, setSeat, supabase } from '../lib/supabase'
 
+// Storage bucket's per-file limit (Supabase). Keep in step with storage.buckets.file_size_limit.
+const MAX_STORED_ZIP = 50 * 1024 * 1024
+const mb = (n) => (n / 1024 / 1024).toFixed(1)
+
 const TIMERS = [30, 60, 90, 120, 180, 300, 600, 3600, 28800]
 
 export default function Create() {
@@ -87,7 +91,14 @@ export default function Create() {
         const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: type, upsert: false })
         if (error) throw new Error(`Upload failed: ${error.message}`)
       }
-      await up(`${id}/roster.zip`, file, 'application/zip')
+      // Big roster mods can exceed the storage limit. The draft still works; the export then asks for the original file locally.
+      let zipStored = file.size <= MAX_STORED_ZIP
+      if (zipStored) {
+        try { await up(`${id}/roster.zip`, file, 'application/zip') } catch (e) {
+          if (/exceeded|too large|maximum|413/i.test(e.message)) zipStored = false; else throw e
+        }
+      }
+      if (!zipStored) toast('Roster file is too big to store online. At the end, choose it from your computer to build the drafted roster.', 'info')
       const logoNames = {}
       await Promise.all(teamsIn.map(async (t) => {
         const b = roster.logoBlobs[t.abbr]
@@ -157,6 +168,13 @@ export default function Create() {
               <div className="drop-title">{parsing ? 'Reading roster…' : roster ? file.name : 'Drop roster .zip here'}</div>
               <div className="muted">{roster ? 'Click to choose a different file' : 'or click to browse'}</div>
             </label>
+            {roster && file.size > MAX_STORED_ZIP && (
+              <div className="notice">
+                <b>Large roster file ({mb(file.size)} MB)</b>
+                <p>That's fine for drafting. It's too big to keep online, though, so when the draft is over you'll choose this same file
+                  from your computer to build the drafted roster file. Keep it somewhere handy.</p>
+              </div>
+            )}
             {roster && counts && (
               <div className="stat-row">
                 <div className="stat"><b>{roster.players.length}</b><span>players</span></div>
